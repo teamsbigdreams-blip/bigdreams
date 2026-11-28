@@ -24,7 +24,10 @@ $resolvedMoreUrl = $moreUrl ?? route('screeners.index');
         <x-slot:tbody>
             <template x-if="index < 10">
                 <td class="p-0">
-                    <div class="d-flex align-items-center justify-content-between gap-2 px-3 py-2">
+                    <div
+                        role="button"
+                        @click="goToDetail(item)"
+                        class="d-flex align-items-center justify-content-between gap-2 px-3 py-2">
                         {{-- Kiri: Company Code & Company Name --}}
                         <div class="min-w-0">
                             <div class="fw-bold text-body-emphasis" x-text="item.company?.company_code ?? '-'"></div>
@@ -58,9 +61,21 @@ $resolvedMoreUrl = $moreUrl ?? route('screeners.index');
 
 @once
 <script>
-    function screenerResultComponent(endpoint) {
+    window.screenerResultComponent = function(endpoint) {
         return {
             endpoint,
+
+            goToDetail(item) {
+                const code = item?.company?.company_code;
+                if (!code) return;
+
+                const url = `/companies/${encodeURIComponent(code)}`;
+                if (typeof window.spaNavigate === 'function') {
+                    window.spaNavigate(url);
+                } else {
+                    window.location.href = url;
+                }
+            },
 
             formatPrice(val) {
                 if (val === null || val === undefined || val === '') return '-';
@@ -77,6 +92,6 @@ $resolvedMoreUrl = $moreUrl ?? route('screeners.index');
                 return `${sign}${num.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
             },
         };
-    }
+    };
 </script>
 @endonce

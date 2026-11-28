@@ -23,6 +23,7 @@ class TransactionHourlyController extends Controller
     public function index(Request $request): View|JsonResponse
     {
         $filters = $request->validate([
+            'company_id' => ['sometimes', 'nullable', 'integer', 'exists:company,id'],
             'search' => ['sometimes', 'nullable', 'string', 'max:100'],
             'start_date' => ['sometimes', 'nullable', 'date'],
             'end_date' => ['sometimes', 'nullable', 'date'],

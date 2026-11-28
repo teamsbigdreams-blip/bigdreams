@@ -23,8 +23,10 @@ class TransactionHourlyService
             ->select('transaction_hourly.*')
             ->leftJoin('company', 'transaction_hourly.company_id', '=', 'company.id')
             ->with('company');
-        // Uncomment the line below if you want to eager load the 'department' relationship
-        //$query = TransactionHourly::query()->with('relasi');
+
+        if (! empty($filters['company_id'])) {
+            $query->where('transaction_hourly.company_id', (int) $filters['company_id']);
+        }
 
         if (! empty($filters['search'])) {
             $search = trim((string) $filters['search']);
@@ -34,23 +36,26 @@ class TransactionHourlyService
             });
         }
 
-        $latestDate = ! empty($filters['start_date']) || ! empty($filters['end_date'])
-            ? null
-            : TransactionHourly::query()->max('datetime');
+        if (! empty($filters['start_date']) || ! empty($filters['end_date'])) {
+            $start = ! empty($filters['start_date'])
+                ? Carbon::parse((string) $filters['start_date'])->startOfDay()
+                : Carbon::createFromTimestamp(0);
 
-        $defaultDate = $latestDate ? Carbon::parse((string) $latestDate) : Carbon::today();
+            $end = ! empty($filters['end_date'])
+                ? Carbon::parse((string) $filters['end_date'])->endOfDay()
+                : Carbon::now()->endOfDay();
 
-        $start = ! empty($filters['start_date'])
-            ? Carbon::parse((string) $filters['start_date'])->startOfDay()
-            : $defaultDate->copy()->startOfDay();
+            $query->whereBetween('transaction_hourly.datetime', [$start, $end]);
+        } elseif (empty($filters['company_id'])) {
+            $latestDate = TransactionHourly::query()->max('datetime');
+            $defaultDate = $latestDate ? Carbon::parse((string) $latestDate) : Carbon::today();
 
-        $end = ! empty($filters['end_date'])
-            ? Carbon::parse((string) $filters['end_date'])->endOfDay()
-            : $defaultDate->copy()->endOfDay();
+            $query->whereBetween('transaction_hourly.datetime', [
+                $defaultDate->copy()->startOfDay(),
+                $defaultDate->copy()->endOfDay(),
+            ]);
+        }
 
-        $query->whereBetween('transaction_hourly.datetime', [$start, $end]);
-
-        // 4. Urutkan berdasarkan timestamp terbaru lalu company_code
         return $query
             ->orderBy('transaction_hourly.datetime', 'desc')
             ->orderBy('company.company_code', 'asc')

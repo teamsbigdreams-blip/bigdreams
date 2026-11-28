@@ -102,6 +102,203 @@ class CompanyService
         ];
     }
     /**
+     * Get stock summary metrics and recent screener signals for detail page.
+     *
+     * @return array<string, mixed>
+     */
+    public function getDetailSummary(Company $company): array
+    {
+        $dailyRows = \App\Models\TransactionDaily::query()
+            ->where('company_id', $company->id)
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->limit(2)
+            ->get();
+
+        $latestHourly = \App\Models\TransactionHourly::query()
+            ->where('company_id', $company->id)
+            ->orderByDesc('datetime')
+            ->orderByDesc('id')
+            ->first();
+
+        $latestDaily = $dailyRows->first();
+
+        $currentPrice = $latestHourly?->close ?? $latestDaily?->close;
+        $currentPriceFloat = $currentPrice !== null ? (float) $currentPrice : null;
+
+        // Tentukan prev_close konsisten dengan logika ScreenerService
+        $prevCloseFloat = null;
+        $latestHourlyDate = $latestHourly?->datetime
+            ? \Carbon\Carbon::parse((string) $latestHourly->datetime)->toDateString()
+            : null;
+
+        if ($latestHourlyDate !== null) {
+            $prevDaily = $dailyRows->first(function ($row) use ($latestHourlyDate): bool {
+                return \Carbon\Carbon::parse((string) $row->date)->toDateString() < $latestHourlyDate;
+            });
+            $prevCloseFloat = $prevDaily?->close !== null ? (float) $prevDaily->close : null;
+        }
+
+        if ($prevCloseFloat === null && $dailyRows->count() >= 2 && $dailyRows->get(1)?->close !== null) {
+            $prevCloseFloat = (float) $dailyRows->get(1)->close;
+        } elseif ($prevCloseFloat === null && $latestDaily?->close !== null) {
+            $prevCloseFloat = (float) $latestDaily->close;
+        }
+
+        $changePct = null;
+        if ($currentPriceFloat !== null && $prevCloseFloat !== null && $prevCloseFloat > 0) {
+            $changePct = round((($currentPriceFloat - $prevCloseFloat) / $prevCloseFloat) * 100, 2);
+        }
+
+        $recentSignals = \App\Models\Screener::query()
+            ->where('company_id', $company->id)
+            ->orderByDesc('date')
+            ->limit(5)
+            ->get();
+
+        return [
+            'current_price' => $currentPriceFloat,
+            'prev_close' => $prevCloseFloat,
+            'change_pct' => $changePct,
+            'latest_daily' => $latestDaily,
+            'latest_hourly' => $latestHourly,
+            'recent_signals' => $recentSignals,
+        ];
+    }
+
+    /**
+     * Get OHLCV candles and screener markers for Lightweight Charts.
+     *
+     * @return array<string, mixed>
+     */
+    public function getChartSeries(Company $company, string $timeframe = 'daily'): array
+    {
+        $signals = \App\Models\Screener::query()
+            ->where('company_id', $company->id)
+            ->orderBy('date', 'asc')
+            ->get();
+
+        if ($timeframe === 'hourly') {
+            $rows = \App\Models\TransactionHourly::query()
+                ->where('company_id', $company->id)
+                ->orderByDesc('datetime')
+                ->limit(250)
+                ->get()
+                ->reverse()
+                ->values();
+
+            $candles = [];
+            $volumes = [];
+            $firstCandleByDate = [];
+
+            foreach ($rows as $row) {
+                $dt = \Carbon\Carbon::parse((string) $row->datetime, 'Asia/Jakarta');
+                // Lightweight Charts menggunakan Unix Timestamp (detik) untuk intraday
+                // Offset +7 jam agar sumbu waktu chart menampilkan jam WIB
+                $timestamp = $dt->timestamp + (7 * 3600);
+                $dateKey = $dt->toDateString();
+
+                if (! isset($firstCandleByDate[$dateKey])) {
+                    $firstCandleByDate[$dateKey] = $timestamp;
+                }
+
+                $open = (float) $row->open;
+                $close = (float) $row->close;
+
+                $candles[] = [
+                    'time' => $timestamp,
+                    'open' => $open,
+                    'high' => (float) $row->high,
+                    'low' => (float) $row->low,
+                    'close' => $close,
+                ];
+
+                $volumes[] = [
+                    'time' => $timestamp,
+                    'value' => (int) $row->volume,
+                    'color' => $close >= $open ? 'rgba(25, 135, 84, 0.45)' : 'rgba(220, 53, 69, 0.45)',
+                ];
+            }
+
+            $markers = [];
+            foreach ($signals as $signal) {
+                $sigDate = \Carbon\Carbon::parse((string) $signal->date)->toDateString();
+                if (isset($firstCandleByDate[$sigDate])) {
+                    $markers[] = [
+                        'time' => $firstCandleByDate[$sigDate],
+                        'position' => 'belowBar',
+                        'color' => '#0d6efd',
+                        'shape' => 'arrowUp',
+                        'text' => $signal->pattern_name,
+                    ];
+                }
+            }
+
+            return [
+                'timeframe' => 'hourly',
+                'candles' => $candles,
+                'volumes' => $volumes,
+                'markers' => $markers,
+            ];
+        }
+
+        // Default: daily
+        $rows = \App\Models\TransactionDaily::query()
+            ->where('company_id', $company->id)
+            ->orderByDesc('date')
+            ->limit(250)
+            ->get()
+            ->reverse()
+            ->values();
+
+        $candles = [];
+        $volumes = [];
+        $validDates = [];
+
+        foreach ($rows as $row) {
+            $dateStr = \Carbon\Carbon::parse((string) $row->date)->toDateString();
+            $validDates[$dateStr] = true;
+
+            $open = (float) $row->open;
+            $close = (float) $row->close;
+
+            $candles[] = [
+                'time' => $dateStr,
+                'open' => $open,
+                'high' => (float) $row->high,
+                'low' => (float) $row->low,
+                'close' => $close,
+            ];
+
+            $volumes[] = [
+                'time' => $dateStr,
+                'value' => (int) $row->volume,
+                'color' => $close >= $open ? 'rgba(25, 135, 84, 0.45)' : 'rgba(220, 53, 69, 0.45)',
+            ];
+        }
+
+        $markers = [];
+        foreach ($signals as $signal) {
+            $sigDate = \Carbon\Carbon::parse((string) $signal->date)->toDateString();
+            if (isset($validDates[$sigDate])) {
+                $markers[] = [
+                    'time' => $sigDate,
+                    'position' => 'belowBar',
+                    'color' => '#0d6efd',
+                    'shape' => 'arrowUp',
+                    'text' => $signal->pattern_name,
+                ];
+            }
+        }
+
+        return [
+            'timeframe' => 'daily',
+            'candles' => $candles,
+            'volumes' => $volumes,
+            'markers' => $markers,
+        ];
+    }
+    /**
      * Get department options for dropdown.
      *
      * @return array<int, string>

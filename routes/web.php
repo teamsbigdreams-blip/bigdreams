@@ -116,6 +116,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::delete('/{company}', [CompanyController::class, 'destroy'])
             ->middleware('can:companies.delete')->name('destroy');
+        Route::get('/{company:company_code}', [CompanyController::class, 'show'])
+            ->middleware('can:companies.view')->name('show');
+
+        Route::get('/{company:company_code}/chart', [CompanyController::class, 'chart'])
+            ->middleware('can:companies.view')->name('chart');
     });
     // Transaction Hourlies Routes
     Route::prefix('transaction-hourlies')->name('transaction-hourlies.')->group(function () {

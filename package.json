@@ -21,6 +21,7 @@
         "axios": "^1.20.0",
         "bootstrap": "^6.0.0-alpha.1",
         "bootstrap-icons": "^1.13.2",
+        "lightweight-charts": "^5.3.0",
         "vanilla-calendar-pro": "^3.4.1"
     }
 }

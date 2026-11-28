@@ -71,9 +71,8 @@
                 <td x-text="item.volume" class="text-center" style="width: 140px;"></td>
             </x-slot>
         </x-table-data>
-        <!-- 
-        {{-- Include Modal Form --}}
-       
+
+
     </div>
 
     <script>

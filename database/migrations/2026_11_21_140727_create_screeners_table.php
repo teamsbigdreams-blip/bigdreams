@@ -14,14 +14,8 @@ return new class extends Migration
             $table->date('date');
             $table->string('pattern_name', 50)->default('HOURLY_DYNAMIC_HH_HL');
             $table->decimal('close', 15, 2)->nullable();
-
-            $table->decimal('swing_low_price', 15, 2)->nullable();
-            $table->dateTime('swing_low_price_date')->nullable();
-            $table->bigInteger('swing_low_price_volume')->nullable();
-
-            $table->decimal('swing_high_price', 15, 2)->nullable();
-            $table->dateTime('swing_high_price_date')->nullable();
-            $table->bigInteger('swing_high_price_volume')->nullable();
+            $table->decimal('price_current', 15, 2)->nullable();
+            $table->decimal('result', 15, 2)->nullable();
 
             $table->timestamps();
 

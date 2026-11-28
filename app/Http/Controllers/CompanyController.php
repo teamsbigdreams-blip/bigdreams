@@ -57,7 +57,35 @@ class CompanyController extends Controller
             'data' => $company,
         ]);
     }
+    /**
+     * Display the specified stock summary, chart, and OHLCV history.
+     */
+    public function show(Company $company): View
+    {
+        $summary = $this->companyService->getDetailSummary($company);
 
+        return view('companies.show', [
+            'company' => $company,
+            'summary' => $summary,
+        ]);
+    }
+
+    /**
+     * Return OHLCV chart data and screener markers as JSON.
+     */
+    public function chart(Request $request, Company $company): JsonResponse
+    {
+        $validated = $request->validate([
+            'timeframe' => ['sometimes', 'in:daily,hourly'],
+        ]);
+
+        $timeframe = $validated['timeframe'] ?? 'daily';
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->companyService->getChartSeries($company, $timeframe),
+        ]);
+    }
     /**
      * Update the specified resource in storage.
      */
