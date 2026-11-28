@@ -56,12 +56,12 @@
             </x-slot>
 
             <x-slot name="tbody">
-                <td class="text-center" x-text="(items.from || 1) + index"></td>
-                <td x-text="item.company?.company_code"></td>
-                <td x-text="item.date" class="text-center" style="width: 140px;"></td>
-                <td x-text="item.close" class="text-center" style="width: 140px;"></td>
-                <td x-text="item.price_current ?? '-'" class="text-center" style="width: 140px;"></td>
-                <td class="text-center" style="width: 100px;">
+                <td role="button" @click="goToDetail(item)" class="text-center" x-text="(items.from || 1) + index"></td>
+                <td role="button" @click="goToDetail(item)" class="fw-semibold" x-text="item.company?.company_code"></td>
+                <td role="button" @click="goToDetail(item)" x-text="item.date" class="text-center" style="width: 140px;"></td>
+                <td role="button" @click="goToDetail(item)" x-text="item.close" class="text-center" style="width: 140px;"></td>
+                <td role="button" @click="goToDetail(item)" x-text="item.current_price ?? item.price_current ?? '-'" class="text-center" style="width: 140px;"></td>
+                <td role="button" @click="goToDetail(item)" class="text-center" style="width: 100px;">
                     <template x-if="Number(item.result) === 1 && item.result !== null">
                         <i class="bi bi-check-lg text-success fw-bold" title="Win"></i>
                     </template>
@@ -78,8 +78,19 @@
 
     <script>
         document.addEventListener('alpine:init', () => {
-            Alpine.data('screenerPage', () => ({}));
+            Alpine.data('screenerPage', () => ({
+                goToDetail(item) {
+                    const code = item?.company?.company_code;
+                    if (!code) return;
+
+                    const url = `/companies/${encodeURIComponent(code)}`;
+                    if (typeof window.spaNavigate === 'function') {
+                        window.spaNavigate(url);
+                    } else {
+                        window.location.href = url;
+                    }
+                },
+            }));
         });
     </script>
 </x-app-layout>
- 
