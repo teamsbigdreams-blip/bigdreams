@@ -8,20 +8,23 @@
         x-init="init()"
         class="container-fluid py-3">
 
-        {{-- Top Bar: Navigasi Kembali & Identitas Saham --}}
+        {{-- Tombol Navigasi Kembali (Baris Atas Tersendiri) --}}
+        <div class="mb-2 text-start">
+            <a href="{{ route('dashboard') }}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-arrow-left me-1"></i> Dashboard
+            </a>
+        </div>
+
+        {{-- Identitas Saham & Harga Terakhir --}}
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
-            <div class="d-flex align-items-center gap-3">
-                <a href="{{ route('dashboard') }}" class="btn btn-outline-secondary btn-sm">
-                    <i class="bi bi-arrow-left me-1"></i> Dashboard
-                </a>
-                <div>
-                    <div class="d-flex align-items-center gap-2">
-                        <h4 class="fw-bold mb-0 text-body-emphasis">{{ $company->company_code }}</h4>
-                        <span class="badge text-bg-light border">IDX</span>
-                    </div>
-                    <div class="small text-body-secondary">{{ $company->company_name }}</div>
+            <div class="text-start">
+                <div class="d-flex align-items-center gap-2">
+                    <h4 class="fw-bold mb-0 text-body-emphasis">{{ $company->company_code }}</h4>
+                    <span class="badge text-bg-light border">IDX</span>
                 </div>
+                <div class="small text-body-secondary">{{ $company->company_name }}</div>
             </div>
+
 
             {{-- Harga Terakhir & Persentase --}}
             <div class="text-end">
