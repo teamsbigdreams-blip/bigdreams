@@ -299,6 +299,77 @@ class CompanyService
         ];
     }
     /**
+     * Stream historical OHLCV data (daily or hourly) with screener signals as CSV.
+     */
+    public function streamTransactionsCsv(Company $company, string $timeframe = 'daily'): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        $timestamp = now()->format('Ymd_His');
+        $filename = "{$company->company_code}_{$timeframe}_{$timestamp}.csv";
+
+        $signalsByDate = \App\Models\Screener::query()
+            ->where('company_id', $company->id)
+            ->get()
+            ->groupBy(fn($s) => \Carbon\Carbon::parse((string) $s->date)->toDateString())
+            ->map(fn($items) => $items->pluck('pattern_name')->unique()->implode('|'));
+
+        return response()->streamDownload(function () use ($company, $timeframe, $signalsByDate): void {
+            $handle = fopen('php://output', 'w');
+            if ($handle === false) {
+                return;
+            }
+
+            if ($timeframe === 'hourly') {
+                fputcsv($handle, ['company_code', 'timeframe', 'datetime', 'open', 'high', 'low', 'close', 'volume', 'screener_signal']);
+
+                \App\Models\TransactionHourly::query()
+                    ->where('company_id', $company->id)
+                    ->orderBy('datetime', 'asc')
+                    ->chunk(500, function ($rows) use ($handle, $company, $signalsByDate): void {
+                        foreach ($rows as $row) {
+                            $dateKey = \Carbon\Carbon::parse((string) $row->datetime)->toDateString();
+                            fputcsv($handle, [
+                                $company->company_code,
+                                'hourly',
+                                (string) $row->datetime,
+                                $row->open,
+                                $row->high,
+                                $row->low,
+                                $row->close,
+                                $row->volume,
+                                $signalsByDate->get($dateKey, ''),
+                            ]);
+                        }
+                    });
+            } else {
+                fputcsv($handle, ['company_code', 'timeframe', 'date', 'open', 'high', 'low', 'close', 'volume', 'screener_signal']);
+
+                \App\Models\TransactionDaily::query()
+                    ->where('company_id', $company->id)
+                    ->orderBy('date', 'asc')
+                    ->chunk(500, function ($rows) use ($handle, $company, $signalsByDate): void {
+                        foreach ($rows as $row) {
+                            $dateKey = \Carbon\Carbon::parse((string) $row->date)->toDateString();
+                            fputcsv($handle, [
+                                $company->company_code,
+                                'daily',
+                                $dateKey,
+                                $row->open,
+                                $row->high,
+                                $row->low,
+                                $row->close,
+                                $row->volume,
+                                $signalsByDate->get($dateKey, ''),
+                            ]);
+                        }
+                    });
+            }
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+    /**
      * Get department options for dropdown.
      *
      * @return array<int, string>

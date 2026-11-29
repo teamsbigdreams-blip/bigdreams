@@ -10,6 +10,7 @@ use App\Services\CompanyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CompanyController extends Controller
 {
@@ -99,7 +100,19 @@ class CompanyController extends Controller
             'data' => $updatedCompany,
         ]);
     }
+    /**
+     * Export historical OHLCV transactions (daily or hourly) to CSV.
+     */
+    public function exportTransactions(Request $request, Company $company): StreamedResponse
+    {
+        $validated = $request->validate([
+            'timeframe' => ['sometimes', 'in:daily,hourly'],
+        ]);
 
+        $timeframe = $validated['timeframe'] ?? 'daily';
+
+        return $this->companyService->streamTransactionsCsv($company, $timeframe);
+    }
     /**
      * Remove the specified resource from storage.
      */

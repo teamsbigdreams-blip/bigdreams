@@ -121,6 +121,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('/{company:company_code}/chart', [CompanyController::class, 'chart'])
             ->middleware('can:companies.view')->name('chart');
+        Route::get('/{company:company_code}/export', [CompanyController::class, 'exportTransactions'])
+            ->middleware('can:companies.view')->name('export');
     });
     // Transaction Hourlies Routes
     Route::prefix('transaction-hourlies')->name('transaction-hourlies.')->group(function () {

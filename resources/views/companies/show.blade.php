@@ -25,7 +25,6 @@
                 <div class="small text-body-secondary">{{ $company->company_name }}</div>
             </div>
 
-
             {{-- Harga Terakhir & Persentase --}}
             <div class="text-end">
                 @php
@@ -82,9 +81,10 @@
             </ul>
         </div>
         @endif
-        {{-- Kontrol Dropdown Timeframe (Mengatur Chart & Tabel Sekaligus) --}}
+
+        {{-- Kontrol Dropdown Timeframe, Export CSV & Grafik --}}
         <div class="card border shadow-sm rounded-3 mb-3 text-start">
-            <div class="border-bottom bg-body-tertiary py-2 px-3 d-flex align-items-center justify-content-between gap-2 w-100">
+            <div class="border-bottom bg-body-tertiary py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2 w-100">
                 <div class="fw-semibold text-body-emphasis small text-uppercase mb-0">
                     Grafik Pergerakan Harga (<span x-text="timeframe === 'daily' ? 'Harian' : 'Per Jam'"></span>)
                 </div>
@@ -100,16 +100,39 @@
                         <option value="daily">Daily (Harian)</option>
                         <option value="hourly">Hourly (Per Jam)</option>
                     </select>
+
+                    <a
+                        :href="`{{ route('companies.export', $company->company_code) }}?timeframe=${timeframe}`"
+                        data-no-spa
+                        download
+                        class="btn btn-outline-success btn-sm text-nowrap"
+                        title="Download CSV sesuai timeframe aktif">
+                        <i class="bi bi-filetype-csv me-1"></i> Export CSV
+                    </a>
                 </div>
             </div>
 
-            <div class="card-body p-2 position-relative overflow-hidden" style="height: 376px;">
-                <div
-                    x-show="chartLoading"
-                    class="position-absolute top-50 start-50 translate-middle z-2 bg-body bg-opacity-75 px-3 py-2 rounded border small">
-                    Memuat grafik...
+            <div class="card-body p-2">
+                <div class="position-relative w-100" style="height: 360px;">
+                    {{-- Floating OHLCV Legend ala Stockbit --}}
+                    <div
+                        x-show="legend"
+                        class="position-absolute top-0 start-0 m-2 px-2 py-1 rounded border bg-body bg-opacity-75 small"
+                        style="z-index: 10; pointer-events: none; backdrop-filter: blur(2px);">
+                        <div class="d-flex flex-wrap align-items-center gap-2" style="font-size: 0.78rem;">
+                            <span class="fw-semibold text-body-secondary" x-text="legend?.time"></span>
+                            <span>O: <strong :class="legend?.colorClass" x-text="legend?.open"></strong></span>
+                            <span>H: <strong :class="legend?.colorClass" x-text="legend?.high"></strong></span>
+                            <span>L: <strong :class="legend?.colorClass" x-text="legend?.low"></strong></span>
+                            <span>C: <strong :class="legend?.colorClass" x-text="legend?.close"></strong></span>
+                            <span class="fw-semibold" :class="legend?.colorClass" x-text="legend?.changePct"></span>
+                            <span class="text-body-secondary">Vol: <strong class="text-body-emphasis" x-text="legend?.volume"></strong></span>
+                        </div>
+                    </div>
+
+                    {{-- Canvas Grafik --}}
+                    <div id="companyChart" x-ref="chartContainer" class="w-100 h-100"></div>
                 </div>
-                <div x-ref="chartContainer" class="w-100 h-100 overflow-hidden position-relative"></div>
             </div>
         </div>
 
@@ -179,7 +202,8 @@
             let candleSeries = null;
             let volumeSeries = null;
             let seriesMarkers = null;
-            let resizeObserver = null;
+            let latestCandles = [];
+            let latestVolumes = [];
 
             return {
                 companyId: config.companyId,
@@ -187,6 +211,7 @@
                 chartEndpoint: config.chartEndpoint,
                 timeframe: 'daily',
                 chartLoading: false,
+                legend: null,
 
                 init() {
                     this.$nextTick(() => {
@@ -199,7 +224,6 @@
                     const container = this.$refs.chartContainer;
                     if (!container || !window.LightweightCharts) return;
 
-                    // Bersihkan isi container jika ada sisa render sebelumnya
                     container.innerHTML = '';
 
                     const {
@@ -260,6 +284,25 @@
                     if (typeof createSeriesMarkers === 'function') {
                         seriesMarkers = createSeriesMarkers(candleSeries, []);
                     }
+
+                    // Di dalam setupChart():
+                    chartInstance.subscribeCrosshairMove((param) => {
+                        if (!param || !param.time || !param.seriesData) {
+                            this.resetLegendToLatest();
+                            return;
+                        }
+
+                        const candleData = param.seriesData.get(candleSeries);
+                        const volumeData = param.seriesData.get(volumeSeries);
+
+                        if (candleData) {
+                            const idx = latestCandles.findIndex((c) => c.time === candleData.time);
+                            const prevCandle = idx > 0 ? latestCandles[idx - 1] : null;
+                            this.setLegend(candleData, volumeData ? volumeData.value : null, prevCandle);
+                        } else {
+                            this.resetLegendToLatest();
+                        }
+                    });
                 },
 
                 async onTimeframeChange() {
@@ -279,9 +322,12 @@
                         const json = await res.json();
                         const payload = json?.data ?? {};
 
+                        latestCandles = payload.candles ?? [];
+                        latestVolumes = payload.volumes ?? [];
+
                         if (candleSeries && volumeSeries && chartInstance) {
-                            candleSeries.setData(payload.candles ?? []);
-                            volumeSeries.setData(payload.volumes ?? []);
+                            candleSeries.setData(latestCandles);
+                            volumeSeries.setData(latestVolumes);
 
                             if (seriesMarkers) {
                                 seriesMarkers.setMarkers(payload.markers ?? []);
@@ -291,12 +337,59 @@
                                 timeVisible: this.timeframe === 'hourly',
                             });
                             chartInstance.timeScale().fitContent();
+                            this.resetLegendToLatest();
                         }
                     } catch (e) {
                         console.error('Failed to load chart data:', e);
                     } finally {
                         this.chartLoading = false;
                     }
+                },
+
+                resetLegendToLatest() {
+                    if (latestCandles.length === 0) {
+                        this.legend = null;
+                        return;
+                    }
+                    const lastCandle = latestCandles[latestCandles.length - 1];
+                    const lastVolume = latestVolumes.length > 0 ? latestVolumes[latestVolumes.length - 1].value : null;
+                    this.setLegend(lastCandle, lastVolume);
+                },
+
+                setLegend(candle, volumeVal) {
+                    if (!candle) return;
+                    const open = Number(candle.open);
+                    const close = Number(candle.close);
+                    const pct = open > 0 ? ((close - open) / open) * 100 : 0;
+                    const sign = pct > 0 ? '+' : '';
+
+                    this.legend = {
+                        time: this.formatLegendTime(candle.time),
+                        open: this.formatNum(candle.open),
+                        high: this.formatNum(candle.high),
+                        low: this.formatNum(candle.low),
+                        close: this.formatNum(candle.close),
+                        volume: this.formatCompactVolume(volumeVal),
+                        changePct: `(${sign}${pct.toFixed(2)}%)`,
+                        colorClass: close > open ? 'text-success' : (close < open ? 'text-danger' : 'text-body-emphasis'),
+                    };
+                },
+
+                formatLegendTime(time) {
+                    if (!time) return '';
+                    if (typeof time === 'string') return time;
+                    const d = new Date(time * 1000);
+                    const pad = (n) => String(n).padStart(2, '0');
+                    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+                },
+
+                formatCompactVolume(val) {
+                    if (val === null || val === undefined || Number.isNaN(Number(val))) return '-';
+                    const num = Number(val);
+                    if (num >= 1_000_000_000) return (num / 1_000_000_000).toFixed(2) + 'B';
+                    if (num >= 1_000_000) return (num / 1_000_000).toFixed(2) + 'M';
+                    if (num >= 1_000) return (num / 1_000).toFixed(1) + 'K';
+                    return num.toLocaleString('id-ID');
                 },
 
                 formatNum(val) {
