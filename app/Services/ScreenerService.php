@@ -26,6 +26,10 @@ class ScreenerService
             ->leftJoin('company', 'screeners.company_id', '=', 'company.id')
             ->with('company');
 
+        if (! empty($filters['pattern_name'])) {
+            $query->where('screeners.pattern_name', trim((string) $filters['pattern_name']));
+        }
+
         if (! empty($filters['search'])) {
             $search = trim((string) $filters['search']);
 
@@ -61,7 +65,7 @@ class ScreenerService
     }
 
     /**
-     * Attach current_price, prev_close, and Stockbit-standard change_pct to each item.
+     * Attach current_price (prioritizing evaluated High[T+1] from DB), prev_close, and change_pct.
      *
      * @param EloquentCollection<int, Screener> $screeners
      * @return EloquentCollection<int, Screener>
@@ -106,20 +110,27 @@ class ScreenerService
             /** @var ?TransactionDaily $latestDaily */
             $latestDaily = $dailyRows->first();
 
-            $currentPrice = $latestHourly?->close
+            // Prioritaskan price_current dari DB (harga High T+1 hasil evaluasi screener.py / screener_ara.py).
+            // Jika masih NULL (sinyal hari ini yang belum punya data besok), fallback ke harga live/terakhir.
+            $currentPrice = $screener->price_current
+                ?? $latestHourly?->close
                 ?? $latestDaily?->close
                 ?? $screener->close;
 
             $currentPriceFloat = $currentPrice !== null ? (float) $currentPrice : null;
-            $prevCloseFloat = $this->resolvePreviousClose($dailyRows, $latestHourly, $latestDaily, $screener);
+
+            // Bandingkan terhadap harga close hari sinyal (screener->close) agar persentase profitnya akurat
+            $signalCloseFloat = $screener->close !== null
+                ? (float) $screener->close
+                : $this->resolvePreviousClose($dailyRows, $latestHourly, $latestDaily, $screener);
 
             $changePct = null;
-            if ($currentPriceFloat !== null && $prevCloseFloat !== null && $prevCloseFloat > 0) {
-                $changePct = round((($currentPriceFloat - $prevCloseFloat) / $prevCloseFloat) * 100, 2);
+            if ($currentPriceFloat !== null && $signalCloseFloat !== null && $signalCloseFloat > 0) {
+                $changePct = round((($currentPriceFloat - $signalCloseFloat) / $signalCloseFloat) * 100, 2);
             }
 
             $screener->setAttribute('current_price', $currentPriceFloat);
-            $screener->setAttribute('prev_close', $prevCloseFloat);
+            $screener->setAttribute('prev_close', $signalCloseFloat);
             $screener->setAttribute('change_pct', $changePct);
 
             return $screener;
